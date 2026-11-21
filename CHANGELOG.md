@@ -11,6 +11,13 @@ Changelog](http://keepachangelog.com/en/1.0.0/).
 - Changes image to `python:3.13-slim`
   - rebuild mitigates (CVE-2026-111497)
 
+## [Unreleased]
+
+### Fixed
+
+- Derive resampled coordinate bounds from the target pixel sizes so one-row and
+  one-column output grids can be written without indexing a nonexistent cell.
+
 ## [v1.11.0] - 2026-09-29
 
 ### Added
