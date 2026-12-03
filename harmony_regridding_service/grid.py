@@ -32,6 +32,7 @@ from harmony_regridding_service.exceptions import (
     InvalidSourceDimensions,
     InvalidTargetGrid,
     SourceDataError,
+    SourceGridTooSmall,
 )
 from harmony_regridding_service.log_context import get_logger
 from harmony_regridding_service.message_utilities import (
@@ -427,7 +428,9 @@ def create_area_definition_for_projected_source_grid(
     """Return the area definition for a source grid.
 
     Use the projected coordinate dimensions in the source data to compute the
-    area definition.
+    area definition. A SourceGridTooSmall exception is raised when the grid has
+    fewer than three columns or two rows, for example after a spatial subset
+    that covers only a few grid cells.
     """
     variables = get_variables_on_grid(dimension_pair, var_info)
     xdim_name = get_column_dims(dimension_pair, var_info)[0]
@@ -441,6 +444,13 @@ def create_area_definition_for_projected_source_grid(
         ) as dt:
             xvalues = dt[xdim_name].data
             yvalues = dt[ydim_name].data
+            # To compute the resolutions, both dim sizes should be larger than one.
+            # pyresample's EWA resampler needs at least three columns and two
+            # rows of source grid cells. Two columns give only fill values.
+            if len(xvalues) < 3 or len(yvalues) < 2:
+                raise SourceGridTooSmall(
+                    {xdim_name: len(xvalues), ydim_name: len(yvalues)}
+                )
             area_extent = compute_area_extent_from_regular_x_y_coords(xvalues, yvalues)
             area_crs = crs_from_source_data(variables, var_info)
             cell_width = np.abs(xvalues[1] - xvalues[0])
@@ -452,6 +462,8 @@ def create_area_definition_for_projected_source_grid(
                 shape=(len(yvalues), len(xvalues)),
                 resolution=(cell_width, cell_height),
             )
+    except SourceGridTooSmall:
+        raise
     except Exception as e:
         get_logger().error(e)
         raise SourceDataError('cannot compute projected source grids') from e

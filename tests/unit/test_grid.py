@@ -15,6 +15,7 @@ from harmony_regridding_service.dimensions import GridDimensionPair
 from harmony_regridding_service.exceptions import (
     InvalidSourceDimensions,
     SourceDataError,
+    SourceGridTooSmall,
 )
 from harmony_regridding_service.grid import (
     compute_area_extent_from_regular_x_y_coords,
@@ -559,6 +560,74 @@ def test_create_area_definition_for_projected_source_grid(
     assert actual_area_definition.area_extent == mock_area_extent
     assert actual_area_definition.shape == (expected_height, expected_width)
     assert actual_area_definition.crs == test_crs
+
+
+@pytest.mark.parametrize(
+    'grid_cells, expected_sizes',
+    [
+        (
+            {'y': slice(0, 1), 'x': slice(0, 1)},
+            'dimension "/x" has size 1 and dimension "/y" has size 1',
+        ),
+        (
+            {'y': slice(0, 1)},
+            'dimension "/x" has size 5 and dimension "/y" has size 1',
+        ),
+        (
+            {'x': slice(0, 1)},
+            'dimension "/x" has size 1 and dimension "/y" has size 6',
+        ),
+        (
+            {'x': slice(0, 2)},
+            'dimension "/x" has size 2 and dimension "/y" has size 6',
+        ),
+    ],
+    ids=['single_cell', 'single_row', 'single_column', 'two_columns'],
+)
+def test_create_area_definition_for_projected_source_grid_too_small(
+    grid_cells,
+    expected_sizes,
+    smap_projected_datatree,
+    tmp_path,
+    var_info_fxn,
+):
+    """Test source grids with fewer than three columns or two rows.
+
+    Covers four subset scenarios: a single cell, a single row, a single
+    column, and two columns of grid cells.
+
+    """
+    small_grid_file = tmp_path / 'smap_projected_small_grid.nc'
+    smap_projected_datatree.isel(grid_cells).to_netcdf(small_grid_file)
+    var_info = var_info_fxn(small_grid_file)
+
+    expected_message = re.escape(
+        f'The source grid is too small to regrid: {expected_sizes}. At least three '
+        'columns and two rows of grid cells are needed. This can happen when '
+        'the requested spatial subset (bounding box or shape) covers only a '
+        'few grid cells. Resubmit the request with a larger spatial subset '
+        'that covers at least three grid cells in each horizontal direction.'
+    )
+    with pytest.raises(SourceGridTooSmall, match=expected_message):
+        create_area_definition_for_projected_source_grid(
+            small_grid_file, ('/y', '/x'), var_info
+        )
+
+
+def test_create_area_definition_for_projected_source_grid_irregular_spacing(
+    smap_projected_datatree,
+    tmp_path,
+    var_info_fxn,
+):
+    """Test that other source grid failures keep the general error message."""
+    irregular_grid_file = tmp_path / 'smap_projected_irregular_grid.nc'
+    smap_projected_datatree.isel({'x': [0, 1, 3]}).to_netcdf(irregular_grid_file)
+    var_info = var_info_fxn(irregular_grid_file)
+
+    with pytest.raises(SourceDataError, match='cannot compute projected source grids'):
+        create_area_definition_for_projected_source_grid(
+            irregular_grid_file, ('/y', '/x'), var_info
+        )
 
 
 def test_compute_horizontal_source_grids_2D_lat_lon_input(
