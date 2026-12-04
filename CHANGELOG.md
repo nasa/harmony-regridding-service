@@ -8,8 +8,11 @@ Changelog](http://keepachangelog.com/en/1.0.0/).
 
 ### Changed
 
-- Raises a `SourceGridTooSmall` exception for any source grid, that has fewer
+- Raises a `SourceGridTooSmall` exception for any source grid that has fewer
   than three columns or two rows and asks the user for a larger spatial subset.
+
+- In some cases, explicit errors are now raised instead of being transformed into generic
+  SourceDataError("cannot compute projected source grids").
 
 ## [v1.11.1] - 2026-11-02
 

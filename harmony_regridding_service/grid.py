@@ -364,11 +364,12 @@ def check_source_grid_sizes(filepath: str, var_info: VarInfoFromNetCDF4) -> None
     """Raise SourceGridTooSmall if any horizontal source grid is too small.
 
     pyresample's EWA resampler cannot regrid a source grid with fewer than two
-    rows or three columns, for both geographic and projected grids. With one
-    row, `fornav` raises a ValueError (it needs at least two rows per scan).
-    With fewer than three columns, `compute_ewa_parameters` needs a column on
-    each side of a pixel, so no pixel gets a footprint and the output is only
-    fill values.
+    rows or three columns, for both geographic and projected grids.
+
+    With one row, `fornav` raises a ValueError (it needs at least two rows per
+    scan).  With fewer than three columns, `compute_ewa_parameters` needs a
+    column on each side of a pixel, so no pixel gets a footprint and the output
+    is only fill values.
 
     """
     with Dataset(filepath, mode='r') as dataset:
