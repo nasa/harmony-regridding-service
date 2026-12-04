@@ -380,3 +380,38 @@ def test_regrid_source_grid_too_small(smap_projected_datatree, tmp_path):
     )
     with pytest.raises(SourceGridTooSmall, match=expected_message):
         regrid(message, input_filename, source, logging.getLogger())
+
+
+def test_regrid_geographic_source_grid_too_small(test_1D_dimensions_ncfile, tmp_path):
+    """Test a geographic request whose spatial subset covers a single grid cell.
+
+    The request includes grid parameters, so the target area comes from the
+    message and the source grid is never used to build an area definition.
+
+    """
+    input_filename = str(tmp_path / 'geographic_single_cell.nc')
+    with xr.open_dataset(test_1D_dimensions_ncfile, decode_times=False) as dataset:
+        dataset.isel(lon=slice(0, 1), lat=slice(0, 1)).to_netcdf(input_filename)
+
+    params = {
+        'format': {
+            'mime': 'application/x-netcdf',
+            'crs': 'EPSG:4326',
+            'scaleExtent': {
+                'x': {'min': -180, 'max': -179},
+                'y': {'min': 89, 'max': 90},
+            },
+            'scaleSize': {'x': 1, 'y': 1},
+        },
+        'sources': [{'collection': 'C123-TEST', 'shortName': 'GLDAS_NOAH10_M'}],
+    }
+    message = HarmonyMessage(params)
+    source = HarmonySource({'collection': 'C123-TEST', 'shortName': 'GLDAS_NOAH10_M'})
+
+    expected_message = re.escape(
+        'The source grid is too small to regrid: dimension "/lon" has size 1 and '
+        'dimension "/lat" has size 1. Resubmit the request with a larger spatial '
+        'subset that covers at least three grid cells in each horizontal direction.'
+    )
+    with pytest.raises(SourceGridTooSmall, match=expected_message):
+        regrid(message, input_filename, source, logging.getLogger())
