@@ -4,6 +4,15 @@ The Harmony Regridding Service follows semantic versioning. All notable changes
 to this project will be documented in this file. The format is based on [Keep a
 Changelog](http://keepachangelog.com/en/1.0.0/).
 
+## [v1.11.2] - 2026-12-03
+
+### Changed
+
+- Raises a `SourceGridTooSmall` exception for a projected source grid that has fewer than three columns or two rows.
+  The error message reports the dimension sizes and asks for a larger spatial subset. Previously, a grid with a
+  single row or column failed with `cannot compute projected source grids`, and a grid with two columns produced
+  an output that held only fill values.
+
 ## [v1.11.1] - 2026-11-02
 
 ### Changed
@@ -214,6 +223,7 @@ include updated documentation and files outlined by the
 For more information on internal releases prior to NASA open-source approval,
 see legacy-CHANGELOG.md.
 
+[v1.11.2]: https://github.com/nasa/harmony-regridding-service/releases/tag/1.11.2
 [v1.11.1]: https://github.com/nasa/harmony-regridding-service/releases/tag/1.11.1
 [v1.11.0]: https://github.com/nasa/harmony-regridding-service/releases/tag/1.11.0
 [v1.10.2]: https://github.com/nasa/harmony-regridding-service/releases/tag/1.10.2

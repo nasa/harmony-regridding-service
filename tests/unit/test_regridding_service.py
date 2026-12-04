@@ -11,7 +11,10 @@ import xarray as xr
 from harmony_service_lib.message import Message as HarmonyMessage
 from harmony_service_lib.message import Source as HarmonySource
 
-from harmony_regridding_service.exceptions import InvalidVariableRequest
+from harmony_regridding_service.exceptions import (
+    InvalidVariableRequest,
+    SourceGridTooSmall,
+)
 from harmony_regridding_service.provenance import PROGRAM, get_semantic_version
 from harmony_regridding_service.regridding_service import regrid
 
@@ -351,3 +354,29 @@ def test_regrid_smap_bad_user_requested_variable_data_end_to_end(
         )
         with pytest.raises(InvalidVariableRequest, match=expected_message):
             regrid(message, input_filename, source, logger)
+
+
+def test_regrid_source_grid_too_small(smap_projected_datatree, tmp_path):
+    """Test a request whose spatial subset covers a single grid cell."""
+    input_filename = str(tmp_path / 'smap_projected_single_cell.nc')
+    smap_projected_datatree.isel({'y': slice(0, 1), 'x': slice(0, 1)}).to_netcdf(
+        input_filename
+    )
+
+    params = {
+        'format': {
+            'mime': 'application/x-netcdf',
+            'crs': 'EPSG:4326',
+        },
+        'sources': [{'collection': 'C123-TEST', 'shortName': 'SPL4SMAU'}],
+    }
+    message = HarmonyMessage(params)
+    source = HarmonySource({'collection': 'C123-TEST', 'shortName': 'SPL4SMAU'})
+
+    expected_message = re.escape(
+        'The source grid is too small to regrid: dimension "/x" has size 1 and '
+        'dimension "/y" has size 1. Resubmit the request with a larger spatial subset '
+        'that covers at least three grid cells in each horizontal direction.'
+    )
+    with pytest.raises(SourceGridTooSmall, match=expected_message):
+        regrid(message, input_filename, source, logging.getLogger())
