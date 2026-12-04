@@ -72,7 +72,7 @@ class SourceGridTooSmall(RegridderNoRetryException):
         super().__init__(
             f'The source grid is too small to regrid: {sizes}. '
             'Resubmit the request with a larger spatial subset that '
-            'covers at least three grid cells in each horizontal direction.'            
+            'covers at least three grid cells in each horizontal direction.'
         )
 
 
