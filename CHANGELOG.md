@@ -4,14 +4,12 @@ The Harmony Regridding Service follows semantic versioning. All notable changes
 to this project will be documented in this file. The format is based on [Keep a
 Changelog](http://keepachangelog.com/en/1.0.0/).
 
-## [v1.11.2] - 2026-12-03
+## [v1.11.2] - 2026-12-04
 
 ### Changed
 
-- Raises a `SourceGridTooSmall` exception for a projected source grid that has fewer than three columns or two rows.
-  The error message reports the dimension sizes and asks for a larger spatial subset. Previously, a grid with a
-  single row or column failed with `cannot compute projected source grids`, and a grid with two columns produced
-  an output that held only fill values.
+- Raises a `SourceGridTooSmall` exception for any source grid, that has fewer
+  than three columns or two rows and asks the user for a larger spatial subset.
 
 ## [v1.11.1] - 2026-11-02
 

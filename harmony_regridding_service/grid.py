@@ -31,6 +31,7 @@ from harmony_regridding_service.exceptions import (
     InvalidSourceCRS,
     InvalidSourceDimensions,
     InvalidTargetGrid,
+    RegridderNoRetryException,
     SourceDataError,
     SourceGridTooSmall,
 )
@@ -359,6 +360,29 @@ def compute_num_elements(message: HarmonyMessage, dimension_name: str) -> int:
     return num_elements
 
 
+def check_source_grid_sizes(filepath: str, var_info: VarInfoFromNetCDF4) -> None:
+    """Raise SourceGridTooSmall if any horizontal source grid is too small.
+
+    pyresample's EWA resampler cannot regrid a source grid with fewer than two
+    rows or three columns, for both geographic and projected grids. With one
+    row, `fornav` raises a ValueError (it needs at least two rows per scan).
+    With fewer than three columns, `compute_ewa_parameters` needs a column on
+    each side of a pixel, so no pixel gets a footprint and the output is only
+    fill values.
+
+    """
+    with Dataset(filepath, mode='r') as dataset:
+        for dim_pair in get_resampled_dimension_pairs(var_info):
+            column_dim = get_column_dims(dim_pair, var_info)[0]
+            row_dim = get_row_dims(dim_pair, var_info)[0]
+            sizes = {
+                column_dim: len(dataset[column_dim]),
+                row_dim: len(dataset[row_dim]),
+            }
+            if sizes[column_dim] < 3 or sizes[row_dim] < 2:
+                raise SourceGridTooSmall(sizes)
+
+
 def compute_horizontal_source_grids(
     grid_dimensions: tuple[str, str], filepath: str, var_info: VarInfoFromNetCDF4
 ) -> tuple[np.ndarray, np.ndarray]:
@@ -428,9 +452,7 @@ def create_area_definition_for_projected_source_grid(
     """Return the area definition for a source grid.
 
     Use the projected coordinate dimensions in the source data to compute the
-    area definition. A SourceGridTooSmall exception is raised when the grid has
-    fewer than three columns or two rows, for example after a spatial subset
-    that covers only a few grid cells.
+    area definition.
     """
     variables = get_variables_on_grid(dimension_pair, var_info)
     xdim_name = get_column_dims(dimension_pair, var_info)[0]
@@ -444,13 +466,6 @@ def create_area_definition_for_projected_source_grid(
         ) as dt:
             xvalues = dt[xdim_name].data
             yvalues = dt[ydim_name].data
-            # To compute the resolutions, both dim sizes should be larger than one.
-            # pyresample's EWA resampler needs at least three columns and two
-            # rows of source grid cells. Two columns give only fill values.
-            if len(xvalues) < 3 or len(yvalues) < 2:
-                raise SourceGridTooSmall(
-                    {xdim_name: len(xvalues), ydim_name: len(yvalues)}
-                )
             area_extent = compute_area_extent_from_regular_x_y_coords(xvalues, yvalues)
             area_crs = crs_from_source_data(variables, var_info)
             cell_width = np.abs(xvalues[1] - xvalues[0])
@@ -462,7 +477,7 @@ def create_area_definition_for_projected_source_grid(
                 shape=(len(yvalues), len(xvalues)),
                 resolution=(cell_width, cell_height),
             )
-    except SourceGridTooSmall:
+    except RegridderNoRetryException:
         raise
     except Exception as e:
         get_logger().error(e)

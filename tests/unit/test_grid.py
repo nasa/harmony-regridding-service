@@ -6,6 +6,7 @@ from unittest.mock import patch
 import numpy as np
 import pytest
 from harmony_service_lib.message import Message as HarmonyMessage
+from netCDF4 import Dataset
 from pyproj import CRS, Transformer
 from pyresample import create_area_def
 from pyresample.geometry import AreaDefinition
@@ -18,6 +19,7 @@ from harmony_regridding_service.exceptions import (
     SourceGridTooSmall,
 )
 from harmony_regridding_service.grid import (
+    check_source_grid_sizes,
     compute_area_extent_from_regular_x_y_coords,
     compute_array_bounds,
     compute_horizontal_source_grids,
@@ -562,67 +564,17 @@ def test_create_area_definition_for_projected_source_grid(
     assert actual_area_definition.crs == test_crs
 
 
-@pytest.mark.parametrize(
-    'grid_cells, expected_sizes',
-    [
-        (
-            {'y': slice(0, 1), 'x': slice(0, 1)},
-            'dimension "/x" has size 1 and dimension "/y" has size 1',
-        ),
-        (
-            {'y': slice(0, 1)},
-            'dimension "/x" has size 5 and dimension "/y" has size 1',
-        ),
-        (
-            {'x': slice(0, 1)},
-            'dimension "/x" has size 1 and dimension "/y" has size 6',
-        ),
-        (
-            {'x': slice(0, 2)},
-            'dimension "/x" has size 2 and dimension "/y" has size 6',
-        ),
-    ],
-    ids=['single_cell', 'single_row', 'single_column', 'two_columns'],
-)
-def test_create_area_definition_for_projected_source_grid_too_small(
-    grid_cells,
-    expected_sizes,
-    smap_projected_datatree,
-    tmp_path,
-    var_info_fxn,
-):
-    """Test source grids with fewer than three columns or two rows.
-
-    Covers four subset scenarios: a single cell, a single row, a single
-    column, and two columns of grid cells.
-
-    """
-    small_grid_file = tmp_path / 'smap_projected_small_grid.nc'
-    smap_projected_datatree.isel(grid_cells).to_netcdf(small_grid_file)
-    var_info = var_info_fxn(small_grid_file)
-
-    expected_message = re.escape(
-        f'The source grid is too small to regrid: {expected_sizes}. '
-        'Resubmit the request with a larger spatial subset that '
-        'covers at least three grid cells in each horizontal direction.'
-    )
-    with pytest.raises(SourceGridTooSmall, match=expected_message):
-        create_area_definition_for_projected_source_grid(
-            small_grid_file, ('/y', '/x'), var_info
-        )
-
-
 def test_create_area_definition_for_projected_source_grid_irregular_spacing(
     smap_projected_datatree,
     tmp_path,
     var_info_fxn,
 ):
-    """Test that other source grid failures keep the general error message."""
+    """Test that other source grid failure keeps the specific error message."""
     irregular_grid_file = tmp_path / 'smap_projected_irregular_grid.nc'
     smap_projected_datatree.isel({'x': [0, 1, 3]}).to_netcdf(irregular_grid_file)
     var_info = var_info_fxn(irregular_grid_file)
 
-    with pytest.raises(SourceDataError, match='cannot compute projected source grids'):
+    with pytest.raises(SourceDataError, match='coordinates are not regularly spaced'):
         create_area_definition_for_projected_source_grid(
             irregular_grid_file, ('/y', '/x'), var_info
         )
@@ -846,3 +798,84 @@ def test_convert_projected_area_to_geographic_ease_grid_polar(mock_create_area_d
     lon_min, lat_min, lon_max, lat_max = actual_geographic_area.area_extent
     assert -180 <= lon_min < lon_max <= 180
     assert -90 <= lat_min < lat_max <= 90
+
+
+def write_geographic_file(file_path, num_columns, num_rows):
+    """Write a regular 1 degree lon/lat grid with the requested shape."""
+    with Dataset(file_path, 'w') as dataset:
+        dataset.createDimension('lat', num_rows)
+        dataset.createDimension('lon', num_columns)
+        dataset.createVariable('/lat', 'f8', dimensions=('lat',))
+        dataset.createVariable('/lon', 'f8', dimensions=('lon',))
+        dataset.createVariable('/data', 'f4', dimensions=('lat', 'lon'))
+        dataset['lat'][:] = 40.5 + np.arange(num_rows)
+        dataset['lon'][:] = -100.5 + np.arange(num_columns)
+        dataset['lat'].setncattr('units', 'degrees_north')
+        dataset['lon'].setncattr('units', 'degrees_east')
+        dataset['data'][:] = np.ones((num_rows, num_columns))
+
+
+@pytest.mark.parametrize(
+    'num_columns, num_rows',
+    [(1, 1), (1, 5), (2, 5), (5, 1)],
+    ids=['single_cell', 'single_column', 'two_columns', 'single_row'],
+)
+def test_check_source_grid_sizes_geographic_too_small(
+    num_columns, num_rows, tmp_path, var_info_fxn
+):
+    """Test small geographic grids raise SourceGridTooSmall."""
+    small_grid_file = tmp_path / 'small_geographic_grid.nc'
+    write_geographic_file(small_grid_file, num_columns, num_rows)
+
+    expected_sizes = re.escape(
+        f'dimension "/lon" has size {num_columns} and '
+        f'dimension "/lat" has size {num_rows}'
+    )
+    with pytest.raises(SourceGridTooSmall, match=expected_sizes):
+        check_source_grid_sizes(small_grid_file, var_info_fxn(small_grid_file))
+
+
+@pytest.mark.parametrize(
+    'grid_cells, expected_sizes',
+    [
+        (
+            {'y': slice(0, 1), 'x': slice(0, 1)},
+            'dimension "/x" has size 1 and dimension "/y" has size 1',
+        ),
+        (
+            {'x': slice(0, 2)},
+            'dimension "/x" has size 2 and dimension "/y" has size 6',
+        ),
+        (
+            {'y': slice(0, 1)},
+            'dimension "/x" has size 5 and dimension "/y" has size 1',
+        ),
+        (
+            {'x': slice(0, 1)},
+            'dimension "/x" has size 1 and dimension "/y" has size 6',
+        ),
+    ],
+    ids=['single_cell', 'two_columns', 'single_row', 'single_column'],
+)
+def test_check_source_grid_sizes_projected_too_small(
+    grid_cells, expected_sizes, smap_projected_datatree, tmp_path, var_info_fxn
+):
+    """Test small projected grids raise SourceGridTooSmall."""
+    small_grid_file = tmp_path / 'small_projected_grid.nc'
+    smap_projected_datatree.isel(grid_cells).to_netcdf(small_grid_file)
+
+    with pytest.raises(SourceGridTooSmall, match=re.escape(expected_sizes)):
+        check_source_grid_sizes(small_grid_file, var_info_fxn(small_grid_file))
+
+
+@pytest.mark.parametrize(
+    'num_columns, num_rows', [(3, 2), (5, 5)], ids=['minimum', 'larger']
+)
+def test_check_source_grid_sizes_large_enough(
+    num_columns, num_rows, tmp_path, var_info_fxn
+):
+    """Test grids with at least three columns and two rows pass."""
+    grid_file = tmp_path / 'geographic_grid.nc'
+    write_geographic_file(grid_file, num_columns, num_rows)
+
+    check_source_grid_sizes(grid_file, var_info_fxn(grid_file))

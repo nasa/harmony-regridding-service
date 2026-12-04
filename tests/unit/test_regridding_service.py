@@ -415,3 +415,26 @@ def test_regrid_geographic_source_grid_too_small(test_1D_dimensions_ncfile, tmp_
     )
     with pytest.raises(SourceGridTooSmall, match=expected_message):
         regrid(message, input_filename, source, logging.getLogger())
+
+
+def test_regrid_projected_source_grid_too_small(smap_projected_datatree, tmp_path):
+    """Test a projected grid subset to two columns.
+
+    Without the size check, this request succeeds and returns only fill values.
+
+    """
+    input_filename = str(tmp_path / 'smap_projected_two_columns.nc')
+    smap_projected_datatree.isel({'x': slice(0, 2)}).to_netcdf(input_filename)
+
+    params = {
+        'format': {'mime': 'application/x-netcdf', 'crs': 'EPSG:4326'},
+        'sources': [{'collection': 'C123-TEST', 'shortName': 'SPL4SMAU'}],
+    }
+    message = HarmonyMessage(params)
+    source = HarmonySource(params['sources'][0])
+
+    expected_sizes = re.escape(
+        'dimension "/x" has size 2 and dimension "/y" has size 6'
+    )
+    with pytest.raises(SourceGridTooSmall, match=expected_sizes):
+        regrid(message, input_filename, source, logging.getLogger())
