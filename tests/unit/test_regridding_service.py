@@ -375,11 +375,8 @@ def test_regrid_source_grid_too_small(smap_projected_datatree, tmp_path):
 
     expected_message = re.escape(
         'The source grid is too small to regrid: dimension "/x" has size 1 and '
-        'dimension "/y" has size 1. At least three columns and two rows of grid '
-        'cells are needed. This can happen when the requested spatial subset '
-        '(bounding box or shape) covers only a few grid cells. Resubmit the '
-        'request with a larger spatial subset that covers at least three grid '
-        'cells in each horizontal direction.'
+        'dimension "/y" has size 1. Resubmit the request with a larger spatial subset '
+        'that covers at least three grid cells in each horizontal direction.'
     )
     with pytest.raises(SourceGridTooSmall, match=expected_message):
         regrid(message, input_filename, source, logging.getLogger())

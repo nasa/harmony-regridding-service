@@ -602,11 +602,9 @@ def test_create_area_definition_for_projected_source_grid_too_small(
     var_info = var_info_fxn(small_grid_file)
 
     expected_message = re.escape(
-        f'The source grid is too small to regrid: {expected_sizes}. At least three '
-        'columns and two rows of grid cells are needed. This can happen when '
-        'the requested spatial subset (bounding box or shape) covers only a '
-        'few grid cells. Resubmit the request with a larger spatial subset '
-        'that covers at least three grid cells in each horizontal direction.'
+        f'The source grid is too small to regrid: {expected_sizes}. '
+        'Resubmit the request with a larger spatial subset that '
+        'covers at least three grid cells in each horizontal direction.'
     )
     with pytest.raises(SourceGridTooSmall, match=expected_message):
         create_area_definition_for_projected_source_grid(
