@@ -26,7 +26,10 @@ from harmony_regridding_service.file_io import (
     input_grid_mappings,
     transfer_metadata,
 )
-from harmony_regridding_service.grid import compute_target_areas
+from harmony_regridding_service.grid import (
+    check_source_grid_sizes,
+    compute_target_areas,
+)
 from harmony_regridding_service.log_context import get_logger
 from harmony_regridding_service.provenance import update_history_metadata
 from harmony_regridding_service.resample import (
@@ -67,6 +70,8 @@ def regrid(
         short_name=source.shortName,  # pyright: ignore[reportAttributeAccessIssue]
         config_file=varinfo_config_filename(),
     )
+
+    check_source_grid_sizes(input_filepath, var_info)
 
     try:
         target_areas = compute_target_areas(message, input_filepath, var_info)
