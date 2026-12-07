@@ -31,7 +31,9 @@ from harmony_regridding_service.exceptions import (
     InvalidSourceCRS,
     InvalidSourceDimensions,
     InvalidTargetGrid,
+    RegridderNoRetryException,
     SourceDataError,
+    SourceGridTooSmall,
 )
 from harmony_regridding_service.log_context import get_logger
 from harmony_regridding_service.message_utilities import (
@@ -59,10 +61,24 @@ def compute_target_areas(
     We return a dictionary of the grid dimension pair pointing to their
     AreaDefinitions
 
+    Whenever the data will be regridded, a SourceGridTooSmall exception is
+    raised if any source grid has fewer than three columns or two rows.
+
     """
-    if any(
+    has_grid_parameters = any(
         (has_scale_extents(message), has_scale_sizes(message), has_dimensions(message))
-    ):
+    )
+
+    if not has_grid_parameters and same_source_and_target_crs(message, var_info):
+        # Don't resample if you the source and target have the same CRS
+        raise InvalidCRSResampling(
+            'Requested a resampling with matching '
+            'source and target CRS and no grid parameters.'
+        )
+
+    check_source_grid_sizes(filepath, var_info)
+
+    if has_grid_parameters:
         # If there's any grid parts, get the target area from the message and
         # store it on every grid in the source.
         area_definition = get_area_definition_from_message(message)
@@ -70,13 +86,6 @@ def compute_target_areas(
             dim_pair: area_definition
             for dim_pair in get_resampled_dimension_pairs(var_info)
         }
-
-    elif same_source_and_target_crs(message, var_info):
-        # Don't resample if you the source and target have the same CRS
-        raise InvalidCRSResampling(
-            'Requested a resampling with matching '
-            'source and target CRS and no grid parameters.'
-        )
     else:
         # compute target grids from the source data
         target_crs = CRS(get_message_crs(message) or 'epsg:4326')
@@ -358,6 +367,30 @@ def compute_num_elements(message: HarmonyMessage, dimension_name: str) -> int:
     return num_elements
 
 
+def check_source_grid_sizes(filepath: str, var_info: VarInfoFromNetCDF4) -> None:
+    """Raise SourceGridTooSmall if any horizontal source grid is too small.
+
+    pyresample's EWA resampler cannot regrid a source grid with fewer than two
+    rows or three columns, for both geographic and projected grids.
+
+    With one row, `fornav` raises a ValueError (it needs at least two rows per
+    scan).  With fewer than three columns, `compute_ewa_parameters` needs a
+    column on each side of a pixel, so no pixel gets a footprint and the output
+    is only fill values.
+
+    """
+    with Dataset(filepath, mode='r') as dataset:
+        for dim_pair in get_resampled_dimension_pairs(var_info):
+            column_dim = get_column_dims(dim_pair, var_info)[0]
+            row_dim = get_row_dims(dim_pair, var_info)[0]
+            sizes = {
+                column_dim: len(dataset[column_dim]),
+                row_dim: len(dataset[row_dim]),
+            }
+            if sizes[column_dim] < 3 or sizes[row_dim] < 2:
+                raise SourceGridTooSmall(sizes)
+
+
 def compute_horizontal_source_grids(
     grid_dimensions: tuple[str, str], filepath: str, var_info: VarInfoFromNetCDF4
 ) -> tuple[np.ndarray, np.ndarray]:
@@ -452,6 +485,8 @@ def create_area_definition_for_projected_source_grid(
                 shape=(len(yvalues), len(xvalues)),
                 resolution=(cell_width, cell_height),
             )
+    except RegridderNoRetryException:
+        raise
     except Exception as e:
         get_logger().error(e)
         raise SourceDataError('cannot compute projected source grids') from e

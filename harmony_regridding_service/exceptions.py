@@ -61,6 +61,21 @@ class InvalidSourceDimensions(RegridderNoRetryException):
         super().__init__(message)
 
 
+class SourceGridTooSmall(RegridderNoRetryException):
+    """Raised when a source grid has too few rows or columns to regrid."""
+
+    def __init__(self, dimension_sizes: dict[str, int]):
+        sizes = ' and '.join(
+            f'dimension "{name}" has size {size}'
+            for name, size in dimension_sizes.items()
+        )
+        super().__init__(
+            f'The source grid is too small to regrid: {sizes}. '
+            'Resubmit the request with a larger spatial subset that '
+            'covers at least three grid cells in each horizontal direction.'
+        )
+
+
 class InvalidCRSResampling(RegridderNoRetryException):
     """Raised when target and source CRS match and message has no grid parameters."""
 
