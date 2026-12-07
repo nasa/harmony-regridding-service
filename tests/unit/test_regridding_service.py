@@ -438,3 +438,23 @@ def test_regrid_projected_source_grid_too_small(smap_projected_datatree, tmp_pat
     )
     with pytest.raises(SourceGridTooSmall, match=expected_sizes):
         regrid(message, input_filename, source, logging.getLogger())
+
+
+def test_regrid_small_source_grid_same_source_and_target_crs(
+    test_1D_dimensions_ncfile, tmp_path
+):
+    """Test a small grid is returned unchanged when no regridding is needed."""
+    input_filename = str(tmp_path / 'geographic_single_cell.nc')
+    with xr.open_dataset(test_1D_dimensions_ncfile, decode_times=False) as dataset:
+        dataset.isel(lon=slice(0, 1), lat=slice(0, 1)).to_netcdf(input_filename)
+
+    params = {
+        'format': {'mime': 'application/x-netcdf', 'crs': 'EPSG:4326'},
+        'sources': [{'collection': 'C123-TEST', 'shortName': 'TEST'}],
+    }
+    message = HarmonyMessage(params)
+    source = HarmonySource(params['sources'][0])
+
+    assert (
+        regrid(message, input_filename, source, logging.getLogger()) == input_filename
+    )
