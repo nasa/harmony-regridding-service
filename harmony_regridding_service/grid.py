@@ -61,10 +61,24 @@ def compute_target_areas(
     We return a dictionary of the grid dimension pair pointing to their
     AreaDefinitions
 
+    Whenever the data will be regridded, a SourceGridTooSmall exception is
+    raised if any source grid has fewer than three columns or two rows.
+
     """
-    if any(
+    has_grid_parameters = any(
         (has_scale_extents(message), has_scale_sizes(message), has_dimensions(message))
-    ):
+    )
+
+    if not has_grid_parameters and same_source_and_target_crs(message, var_info):
+        # Don't resample if you the source and target have the same CRS
+        raise InvalidCRSResampling(
+            'Requested a resampling with matching '
+            'source and target CRS and no grid parameters.'
+        )
+
+    check_source_grid_sizes(filepath, var_info)
+
+    if has_grid_parameters:
         # If there's any grid parts, get the target area from the message and
         # store it on every grid in the source.
         area_definition = get_area_definition_from_message(message)
@@ -72,13 +86,6 @@ def compute_target_areas(
             dim_pair: area_definition
             for dim_pair in get_resampled_dimension_pairs(var_info)
         }
-
-    elif same_source_and_target_crs(message, var_info):
-        # Don't resample if you the source and target have the same CRS
-        raise InvalidCRSResampling(
-            'Requested a resampling with matching '
-            'source and target CRS and no grid parameters.'
-        )
     else:
         # compute target grids from the source data
         target_crs = CRS(get_message_crs(message) or 'epsg:4326')
